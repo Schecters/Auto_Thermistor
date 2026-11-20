@@ -14,6 +14,12 @@ namespace Themister_Real
     {
         private const int ConnectTimeoutMs = 3000;
 
+        // KeepAlive: เงียบ 2 วิ → ส่ง Probe ทุก 1 วิ ไม่ตอบ 3 ครั้ง → ถือว่าหลุด (~5 วิ)
+        private const uint KeepAliveTimeMs = 2000;
+        private const uint KeepAliveIntervalMs = 1000;
+        private const int KeepAliveRetryCount = 3;
+        private const SocketOptionName TcpKeepAliveRetryCount = (SocketOptionName)16;
+
         private TcpClient client = null;
         private CancellationTokenSource ctsRead = null;
 
@@ -38,7 +44,15 @@ namespace Themister_Real
                 await connectTask;
 
                 // ให้ตรวจจับได้เมื่อสาย LAN หลุดหรือ Scanner ดับ
+                // ค่า Default ของ Windows เริ่มตรวจหลังเงียบ 2 ชั่วโมง — ตั้งเองเป็นเงียบ 2 วิ ตรวจซ้ำทุก 1 วิ
                 newClient.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
+                newClient.Client.IOControl(IOControlCode.KeepAliveValues, BuildKeepAliveValues(KeepAliveTimeMs, KeepAliveIntervalMs), null);
+                try
+                {
+                    // TCP_KEEPCNT (Windows 10 1703+) — ไม่รองรับ → Windows ตรวจ 10 ครั้ง (~12 วิ)
+                    newClient.Client.SetSocketOption(SocketOptionLevel.Tcp, TcpKeepAliveRetryCount, KeepAliveRetryCount);
+                }
+                catch { }
             }
             catch
             {
@@ -100,6 +114,16 @@ namespace Themister_Real
                 Disconnect();
                 Disconnected?.Invoke();
             }
+        }
+
+        // โครงสร้าง tcp_keepalive { onoff, keepalivetime, keepaliveinterval } (uint ละ 4 byte)
+        private static byte[] BuildKeepAliveValues(uint timeMs, uint intervalMs)
+        {
+            var values = new byte[12];
+            BitConverter.GetBytes(1u).CopyTo(values, 0);
+            BitConverter.GetBytes(timeMs).CopyTo(values, 4);
+            BitConverter.GetBytes(intervalMs).CopyTo(values, 8);
+            return values;
         }
 
         // Error จากฝั่งผู้รับ Event ต้องไม่ทำให้ Loop อ่านข้อมูลหยุด

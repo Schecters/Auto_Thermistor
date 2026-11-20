@@ -120,6 +120,16 @@ namespace Themister_Real
         // ---------------- Keyence Barcode Scanner (SR-X100W / TCP Data Port) ----------------
         private KeyenceScanner keyenceScanner = null;
         private bool isKeyenceConnecting = false;
+        // false เมื่อผู้ใช้กด Disconnect เอง — ไม่ต้องต่อใหม่ให้
+        private bool isKeyenceConnectWanted = true;
+
+        // ---------------- ต่อ PLC / Keyence ใหม่เองเมื่อหลุด ----------------
+        private readonly System.Windows.Forms.Timer connectionWatchTimer = new System.Windows.Forms.Timer { Interval = 3000 };
+        private bool isPlcConnecting = false;
+        private bool isPlcConnectWanted = true;
+        private const int PlcConnectTimeoutMs = 3000;
+        // อ่าน M3031 ไม่สำเร็จติดกันกี่ครั้งถึงถือว่า PLC หลุด (Timeout ครั้งละ 2 วิ)
+        private const int PlcMaxConsecutiveReadFailures = 2;
 
         // ---------------- cbManualAuto: Manual = Scanner USB เท่านั้น ทดสอบทันที / Auto = Keyence เท่านั้น รอ M3031 ----------------
         // M3031 = PLC แจ้งว่าชิ้นงานพร้อมที่ Station (สัญญาณเริ่มทดสอบ) / M3030 = สั่ง PLC ดีดชิ้นงานออก
@@ -1205,6 +1215,9 @@ namespace Themister_Real
 
             LoadKeyenceSettings();
             _ = ConnectKeyenceAsync(isSilent: true);
+
+            connectionWatchTimer.Tick += ConnectionWatchTimer_Tick;
+            connectionWatchTimer.Start();
 
             LoadThermistorSettings();
             StartDmmRealtimeMonitor();
@@ -3281,11 +3294,13 @@ namespace Themister_Real
         {
             if (keyenceScanner != null && keyenceScanner.IsConnected)
             {
+                isKeyenceConnectWanted = false;
                 DisconnectKeyence();
                 MessageBox.Show("ตัดการเชื่อมต่อจาก Keyence Scanner เรียบร้อย", "Keyence Scanner", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 
+            isKeyenceConnectWanted = true;
             await ConnectKeyenceAsync(isSilent: false);
         }
 
@@ -3305,7 +3320,8 @@ namespace Themister_Real
 
             isKeyenceConnecting = true;
             btConnectKeynce.Enabled = false;
-            btConnectKeynce.Text = "Connecting...";
+            // ต่อใหม่แบบเงียบทุก 3 วิ — ไม่เปลี่ยนข้อความปุ่ม กันกะพริบ
+            if (!isSilent) btConnectKeynce.Text = "Connecting...";
 
             if (keyenceScanner == null)
             {
@@ -3364,12 +3380,26 @@ namespace Themister_Real
             txtPortKeynce.Enabled = !isConnected;
         }
 
-        // สาย LAN หลุด / Scanner ดับ — ถูกเรียกจาก Thread เบื้องหลัง
+        // สาย LAN หลุด / Scanner ดับ — ถูกเรียกจาก Thread เบื้องหลัง (connectionWatchTimer จะต่อใหม่ให้)
         private void KeyenceScanner_Disconnected()
         {
             if (!this.IsHandleCreated || this.IsDisposed) return;
 
             this.BeginInvoke(new Action(() => UpdateKeyenceUi(false)));
+        }
+
+        // ทุก 3 วิ: PLC / Keyence หลุดและผู้ใช้ไม่ได้กด Disconnect เอง → ต่อใหม่แบบเงียบ
+        private void ConnectionWatchTimer_Tick(object sender, EventArgs e)
+        {
+            if (isPlcConnectWanted && !isPlcConnecting && !isPolling && !(tcpClient != null && tcpClient.Connected))
+            {
+                _ = ConnectPlcAsync(isSilent: true);
+            }
+
+            if (isKeyenceConnectWanted && !isKeyenceConnecting && !(keyenceScanner != null && keyenceScanner.IsConnected))
+            {
+                _ = ConnectKeyenceAsync(isSilent: true);
+            }
         }
 
         // ถูกเรียกจาก Thread เบื้องหลัง — ต้องส่งกลับไปทำงานบน UI Thread
@@ -3575,6 +3605,8 @@ namespace Themister_Real
                 currentSlaveId = 1;
             }
 
+            if (isPlcConnecting) return false;
+            isPlcConnecting = true;
             btConnectPLC.Enabled = false;
 
             try
@@ -3587,7 +3619,13 @@ namespace Themister_Real
                     tcpClient.SendTimeout = 2000;
                     tcpClient.ReceiveTimeout = 2000;
 
-                    tcpClient.Connect(ip, port);
+                    // tcpClient.Connect ไม่มี Timeout (IP ที่ไม่มีเครื่องรอ ~21 วิ)
+                    Task connectTask = tcpClient.ConnectAsync(ip, port);
+                    if (Task.WaitAny(new[] { connectTask }, PlcConnectTimeoutMs) < 0)
+                    {
+                        throw new TimeoutException($"หมดเวลาเชื่อมต่อ ({PlcConnectTimeoutMs / 1000} วินาที)");
+                    }
+                    connectTask.GetAwaiter().GetResult();
 
                     var factory = new ModbusFactory();
                     modbusMaster = factory.CreateMaster(tcpClient);
@@ -3637,6 +3675,7 @@ namespace Themister_Real
             }
             finally
             {
+                isPlcConnecting = false;
                 btConnectPLC.Enabled = true;
             }
         }
@@ -3645,6 +3684,7 @@ namespace Themister_Real
         {
             if (tcpClient != null && tcpClient.Connected)
             {
+                isPlcConnectWanted = false;
                 StopRealtimePolling();
                 if (isSequenceRunning && ctsSequence != null) ctsSequence.Cancel();
                 DisconnectPLC();
@@ -3657,6 +3697,7 @@ namespace Themister_Real
                 return;
             }
 
+            isPlcConnectWanted = true;
             await ConnectPlcAsync(isSilent: false);
         }
 
@@ -3683,22 +3724,38 @@ namespace Themister_Real
 
         private async Task RealtimePollingLoopAsync(CancellationToken token)
         {
+            int consecutiveReadFailures = 0;
+
             while (!token.IsCancellationRequested && tcpClient != null && tcpClient.Connected)
             {
                 try
                 {
                     bool currentM3031 = false;
+                    bool isM3031Read = false;
                     await modbusLock.WaitAsync(token);
                     try
                     {
                         bool[] m3031Coil = await modbusMaster.ReadCoilsAsync(currentSlaveId, PlcPartReadyAddress, 1);
                         currentM3031 = m3031Coil != null && m3031Coil.Length > 0 && m3031Coil[0];
+                        isM3031Read = true;
                     }
                     catch { }
                     finally
                     {
                         modbusLock.Release();
                     }
+
+                    // สายหลุด / PLC ดับ: Read Timeout ไม่ทำให้ tcpClient.Connected เป็น false (ต้องรอ TCP ส่งซ้ำ ~20–30 วิ)
+                    // จึงนับเองว่าอ่านไม่ได้ติดกันกี่ครั้ง
+                    if (!isM3031Read)
+                    {
+                        if (++consecutiveReadFailures >= PlcMaxConsecutiveReadFailures) break;
+
+                        // ไม่ต้องอ่าน MN รอบนี้ (ตัวละ 2 วิ ถ้า Timeout)
+                        await Task.Delay(50, token);
+                        continue;
+                    }
+                    consecutiveReadFailures = 0;
 
                     // ส่งทั้งขอบขาขึ้น (ชิ้นงานพร้อม → เริ่มทดสอบ) และขาลง (พร้อมรับชิ้นถัดไป) ไป UI Thread
                     if (currentM3031 != _prevM3031State)
@@ -3799,6 +3856,25 @@ namespace Themister_Real
             }
 
             ResetAllPanelsToGray();
+
+            // หลุดเองโดยไม่ได้กด Disconnect
+            if (!token.IsCancellationRequested && this.IsHandleCreated && !this.IsDisposed)
+            {
+                this.BeginInvoke(new Action(HandlePlcConnectionLost));
+            }
+        }
+
+        // ถูกเรียกบน UI Thread เมื่อ Polling เจอว่า PLC หลุด — connectionWatchTimer จะต่อใหม่ให้
+        private void HandlePlcConnectionLost()
+        {
+            StopRealtimePolling();
+            if (isSequenceRunning && ctsSequence != null) ctsSequence.Cancel();
+            DisconnectPLC();
+            btConnectPLC.Text = "Connect";
+            btConnectPLC.BackColor = ThemePrimary;
+            SetPlcControlsEnabled(true);
+            ResetAllPanelsToGray();
+            UpdatePlcStatusIndicator(false);
         }
 
         private void NotifyM3031Changed(bool isOn)
@@ -4384,6 +4460,7 @@ namespace Themister_Real
 
         private void Form2_FormClosed(object sender, FormClosedEventArgs e)
         {
+            connectionWatchTimer.Stop();
             StopDmmRealtimeMonitor();
             StopRealtimePolling();
             if (isSequenceRunning && ctsSequence != null) ctsSequence.Cancel();

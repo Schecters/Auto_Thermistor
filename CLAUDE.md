@@ -62,14 +62,15 @@
 | 11-10 | Auto รอส่ง MES ก่อนปล่อยชิ้นงาน ชิ้นถัดไปเข้าไม่ได้ | ส่ง MES → M3030 แบบเรียงลำดับ | Auto: PASS → M3030 ทันที แล้วเข้าคิวส่ง MES ตาม Delay (`EnqueueMesSend`, `MesQueueTimer_Tick`, ตาราง `dgvMesQueue`); FAIL ไม่สั่ง M3030; ถามก่อนปิดโปรแกรมถ้ายังมีคิวค้าง |
 | 11-10 | Auto FAIL กด Popup แล้วชิ้นงานไม่ถูกดีดออก | FAIL ไม่สั่ง M3030 ทุกกรณี | FAIL + Popup → กด OK / Cancel แล้วสั่ง M3030 |
 | 11-10 | Auto FAIL แบบ No Popup ชิ้นงานค้าง ทดสอบชิ้นถัดไปไม่ได้ | No Popup ไม่สั่ง M3030 | FAIL + No Popup → M3030 ทันที + เข้าคิวส่ง FAIL (Auto สั่ง M3030 ทุกผลทดสอบแล้ว) |
+| 11-20 | สาย LAN หลุด: PLC รู้ช้า ~20–30 วิ (ไฟยังเขียว, ไม่ต่อใหม่), Keyence รู้ช้า ~2 ชั่วโมง | Read Timeout ไม่ทำให้ `tcpClient.Connected` เป็น false, KeepAlive ใช้ค่า Default ของ Windows (2 ชม.) | PLC: อ่าน M3031 พลาดติดกัน 2 ครั้ง (~4 วิ) = หลุด → `HandlePlcConnectionLost` (ไฟแดง, ปุ่ม Connect, หยุด Sequence), Connect Timeout 3 วิ; Keyence: KeepAlive 2 วิ/1 วิ/3 ครั้ง (~5 วิ); `connectionWatchTimer` (3 วิ) ต่อ PLC/Keyence ใหม่แบบเงียบ ยกเว้นผู้ใช้กด Disconnect เอง |
 
 ## ยังไม่ได้ทำ / ข้อควรรู้
 - PLC ต้องเคลียร์ M3031 เป็น 0 หลังดีดชิ้นงานออก ไม่งั้นโปรแกรมจะไม่รับชิ้นถัดไป
 - Flow M3031 → M3030 แบบใหม่ (10-29) Build ผ่านแล้ว แต่ยังไม่ได้ทดสอบกับ PLC จริง
+- ตรวจหลุด/ต่อใหม่ของ PLC / Keyence (11-20) Build ผ่านแล้ว แต่ยังไม่ได้ลองถอดสายกับเครื่องจริง
 - Flow Auto "M3031 แล้วทดสอบทันที รอ SN ทีหลัง + ส่ง MES ซ้ำ" และคิวส่ง MES (11-10) Build ผ่านแล้ว แต่ยังไม่ได้ทดสอบกับ PLC / Keyence จริง
 - คิวส่ง MES อยู่ในหน่วยความจำ ปิดโปรแกรม/โปรแกรมล่ม → รายการที่ยังไม่ส่งหาย (มีถามยืนยันตอนปิด); Payload สร้างตอนทดสอบเสร็จ เปลี่ยน Line/Station/MO ทีหลังไม่กระทบรายการในคิว
 - Popup "Test Result: FAIL" ยังเป็น Modal — ถ้าสแกนด้วย USB ตอน Popup เปิด Enter ของ Scanner จะกด OK (ส่ง FAIL ไป MES) และบาร์โค้ดนั้นหาย
 - ข้อเสนอค้างจาก 10-15:
   - ใช้ `HttpClient` ตัวเดียวร่วมกัน
   - ใส่ Log ใน `catch { }` เงียบหลายจุด
-  - Keyence หลุดแล้วให้ต่อใหม่เอง
