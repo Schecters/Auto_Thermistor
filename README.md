@@ -39,3 +39,4 @@
 - [2026-11-10 — โหมด Auto: PASS สั่ง M3030 ทันที ส่ง MES ทีหลังตาม Delay (คิว) + ตารางคิว](changes/2026-11-10_auto-mes-queue.md)
 - [2026-11-10 — โหมด Auto: FAIL + Popup กด OK / Cancel แล้วสั่ง M3030](changes/2026-11-10_auto-fail-popup-m3030.md)
 - [2026-11-10 — โหมด Auto: FAIL แบบ No Popup ก็สั่ง M3030](changes/2026-11-10_auto-fail-nopopup-m3030.md)
+- [2026-11-20 — ตรวจจับ PLC / Keyence หลุดให้เร็วขึ้น + ต่อใหม่เอง](changes/2026-11-20_faster-disconnect-detection.md)
