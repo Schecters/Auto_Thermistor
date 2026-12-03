@@ -40,3 +40,4 @@
 - [2026-11-10 — โหมด Auto: FAIL + Popup กด OK / Cancel แล้วสั่ง M3030](changes/2026-11-10_auto-fail-popup-m3030.md)
 - [2026-11-10 — โหมด Auto: FAIL แบบ No Popup ก็สั่ง M3030](changes/2026-11-10_auto-fail-nopopup-m3030.md)
 - [2026-11-20 — ตรวจจับ PLC / Keyence หลุดให้เร็วขึ้น + ต่อใหม่เอง](changes/2026-11-20_faster-disconnect-detection.md)
+- [2026-12-03 — ตั้งค่า / ดูสถานะ / ส่งผลเทส ผ่าน Automation Dashboard (Test Config)](changes/2026-12-03_remote-dashboard.md)

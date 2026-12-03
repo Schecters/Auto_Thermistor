@@ -63,10 +63,28 @@
 | 11-10 | Auto FAIL กด Popup แล้วชิ้นงานไม่ถูกดีดออก | FAIL ไม่สั่ง M3030 ทุกกรณี | FAIL + Popup → กด OK / Cancel แล้วสั่ง M3030 |
 | 11-10 | Auto FAIL แบบ No Popup ชิ้นงานค้าง ทดสอบชิ้นถัดไปไม่ได้ | No Popup ไม่สั่ง M3030 | FAIL + No Popup → M3030 ทันที + เข้าคิวส่ง FAIL (Auto สั่ง M3030 ทุกผลทดสอบแล้ว) |
 | 11-20 | สาย LAN หลุด: PLC รู้ช้า ~20–30 วิ (ไฟยังเขียว, ไม่ต่อใหม่), Keyence รู้ช้า ~2 ชั่วโมง | Read Timeout ไม่ทำให้ `tcpClient.Connected` เป็น false, KeepAlive ใช้ค่า Default ของ Windows (2 ชม.) | PLC: อ่าน M3031 พลาดติดกัน 2 ครั้ง (~4 วิ) = หลุด → `HandlePlcConnectionLost` (ไฟแดง, ปุ่ม Connect, หยุด Sequence), Connect Timeout 3 วิ; Keyence: KeepAlive 2 วิ/1 วิ/3 ครั้ง (~5 วิ); `connectionWatchTimer` (3 วิ) ต่อ PLC/Keyence ใหม่แบบเงียบ ยกเว้นผู้ใช้กด Disconnect เอง |
+| 12-03 | ตั้งค่าได้แค่ที่หน้าเครื่อง, IP คอมเปลี่ยนบ่อย | — | เชื่อม Dashboard หน้า Test Config: HTTPS 8444 (status / config) + heartbeat 1-10 นาที บอก IP / ชื่อ / Line + ส่งผลเทสทุกชิ้น (หัวข้อ Dashboard ด้านบน) |
+
+## Dashboard (Test Config) — ตั้งค่า / สถานะ / ผลเทส จากเว็บ (ตั้งแต่ 2026-12-03)
+หน้า **Test Config** ของ Automation Dashboard (`https://10.204.206.1:5173/chroma`, admin / me) ใช้ร่วมกับ Chroma 19036 — โค้ดอยู่ `Remote/*.cs` + `Form2.Remote.cs`
+- เครื่องนี้เปิด **HTTPS port 8444** ให้ server ต่อเข้ามา (`MiniHttpsServer`: TcpListener + SslStream — ไม่ต้อง netsh / admin) · ต้องเปิด Firewall ขาเข้า TCP 8444 ครั้งเดียว
+  - cert self-signed `C:\ProgramData\ThermistorStation\station.pfx` (10 ปี) — server pin SHA-256 ตอนลงทะเบียน · ทุก request ต้องมี `X-Api-Key`
+  - `GET /api/v1/status` → `{ kind, mode, state, busy, connected{plc,keyence,dmm,server}, operator, mes{mode,line,station,mo,model,queue}, recipe, lastRun{at,sn,result,steps[{name,spec,measured,ok}]}, shift{name,ok,ng}, ip, port, name, line, heartbeatSec, outboxPending }`
+  - `GET /api/v1/config` → `{ values, options, busy }` · `PUT /api/v1/config` `{ <key>: value }` (เฉพาะที่เปลี่ยน) → `{ ok, applied[], errors[{key,error}], values }` · กำลังทดสอบ = 409
+    key: `plcIp plcPort plcSlave mn[12] keyenceIp keyencePort dmmDevice mesMode line station mo mesDelaySec scanMode popup recipeId`
+    ทำบน UI thread (`OnUiAsync`) ใช้ `Save*Settings()` เดิม → เปลี่ยน PLC / Keyence / DMM ต่อใหม่เอง · Line เปลี่ยน = โหลด MO ใหม่ + พนักงานตรวจใหม่
+- ส่งขึ้น server (`ServerLink`): heartbeat `/api/chroma/heartbeat` ทุก **1-10 นาที** (ตั้งที่ปุ่ม Dashboard, สุ่ม ±20%) + ทันทีตอนเปิด / IP เปลี่ยน / บันทึกค่าตั้ง
+  — **คอมนี้เป็นผู้บอก IP / ชื่อ / Line** (DHCP เปลี่ยน IP ทุก ~3 เดือน server ตามเอง) `ip` = การ์ดที่ route ไป server
+  — ผลเทส (`test_run`, เรียก `ReportRemoteTestRun` ใน `RunSequenceAsync`) และการแก้ค่าจากเว็บ (`config_change`) เข้า `outbox.jsonl` ก่อนส่ง `/api/chroma/ingest`
+  — cert ของ server: pin SHA-256 / ว่าง = ดึงเองจาก `/api/chroma/server-cert/signed` (ตรวจ HMAC ด้วย API key)
+- ค่าตั้ง: ปุ่ม **Dashboard** บนแถบหัว (ต้องปลดล็อก Setting ก่อน) → `remote.json` (Station ID, API key DPAPI, Server URL, ชื่อ, Line, heartbeat, port)
+  สีปุ่ม: เขียว = ติดต่อ server ได้, ส้ม = ตั้งแล้วแต่ยังติดต่อไม่ได้, แดง = เปิด port ไม่ได้, เทา = ยังไม่ตั้ง / ปิด · log: `C:\ProgramData\ThermistorStation\logs\remote-YYYYMMDD.log`
+- ทดสอบโดยไม่ต่อเครื่องจริง: ฝั่ง Dashboard มี `tools/chroma-mock/mock-thermistor.mjs` (สัญญาเดียวกัน) — แก้สัญญา API ต้องแก้ทั้ง 2 ฝั่ง
 
 ## ยังไม่ได้ทำ / ข้อควรรู้
 - PLC ต้องเคลียร์ M3031 เป็น 0 หลังดีดชิ้นงานออก ไม่งั้นโปรแกรมจะไม่รับชิ้นถัดไป
 - Flow M3031 → M3030 แบบใหม่ (10-29) Build ผ่านแล้ว แต่ยังไม่ได้ทดสอบกับ PLC จริง
+- Dashboard (12-03): ทดสอบกับ Dashboard dev แล้ว (status / config / heartbeat / เปลี่ยน Line) แต่การส่งผลเทสจริงยังไม่ได้ลองกับ PLC จริง
 - ตรวจหลุด/ต่อใหม่ของ PLC / Keyence (11-20) Build ผ่านแล้ว แต่ยังไม่ได้ลองถอดสายกับเครื่องจริง
 - Flow Auto "M3031 แล้วทดสอบทันที รอ SN ทีหลัง + ส่ง MES ซ้ำ" และคิวส่ง MES (11-10) Build ผ่านแล้ว แต่ยังไม่ได้ทดสอบกับ PLC / Keyence จริง
 - คิวส่ง MES อยู่ในหน่วยความจำ ปิดโปรแกรม/โปรแกรมล่ม → รายการที่ยังไม่ส่งหาย (มีถามยืนยันตอนปิด); Payload สร้างตอนทดสอบเสร็จ เปลี่ยน Line/Station/MO ทีหลังไม่กระทบรายการในคิว

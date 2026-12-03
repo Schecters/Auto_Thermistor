@@ -104,6 +104,7 @@
     <Reference Include="System.Deployment" />
     <Reference Include="System.Drawing" />
     <Reference Include="System.Net.Http" />
+    <Reference Include="System.Security" />
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Xml" />
   </ItemGroup>
@@ -121,6 +122,17 @@
       <DependentUpon>Form2.cs</DependentUpon>
     </Compile>
     <Compile Include="KeyenceScanner.cs" />
+    <Compile Include="Form2.Remote.cs">
+      <DependentUpon>Form2.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Remote\MiniHttpsServer.cs" />
+    <Compile Include="Remote\RemoteAgent.cs" />
+    <Compile Include="Remote\RemoteSettings.cs" />
+    <Compile Include="Remote\RemoteSettingsForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Remote\ServerLink.cs" />
+    <Compile Include="Remote\StationCert.cs" />
     <Compile Include="Program.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <EmbeddedResource Include="Form1.resx">

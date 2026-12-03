@@ -1238,6 +1238,9 @@ namespace Themister_Real
             RecordInitialControlStates(this);
 
             this.Resize += Form2_Resize;
+
+            // เชื่อม Automation Dashboard (หน้า Test Config): ตั้งค่า / สถานะ / ผลเทส — Form2.Remote.cs
+            StartRemoteAgent();
         }
 
         #region Line, Station, Group, Section & MO API Integration
@@ -2079,6 +2082,7 @@ namespace Themister_Real
 
                     UpdatePassFailLabel(overallPass);
                     hasResult = true;
+                    ReportRemoteTestRun(currentSn, overallPass); // ส่งผลขึ้น Dashboard (เก็บใน outbox ก่อน ไม่รอ server)
 
                     if (!hasValidSn)
                     {
@@ -4474,6 +4478,7 @@ namespace Themister_Real
             DisconnectKeyence();
             SaveThermistorSettings();
             CloseUsbHandles();
+            StopRemoteAgent();
             Application.Exit();
         }
 
