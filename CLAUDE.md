@@ -64,6 +64,7 @@
 | 11-10 | Auto FAIL แบบ No Popup ชิ้นงานค้าง ทดสอบชิ้นถัดไปไม่ได้ | No Popup ไม่สั่ง M3030 | FAIL + No Popup → M3030 ทันที + เข้าคิวส่ง FAIL (Auto สั่ง M3030 ทุกผลทดสอบแล้ว) |
 | 11-20 | สาย LAN หลุด: PLC รู้ช้า ~20–30 วิ (ไฟยังเขียว, ไม่ต่อใหม่), Keyence รู้ช้า ~2 ชั่วโมง | Read Timeout ไม่ทำให้ `tcpClient.Connected` เป็น false, KeepAlive ใช้ค่า Default ของ Windows (2 ชม.) | PLC: อ่าน M3031 พลาดติดกัน 2 ครั้ง (~4 วิ) = หลุด → `HandlePlcConnectionLost` (ไฟแดง, ปุ่ม Connect, หยุด Sequence), Connect Timeout 3 วิ; Keyence: KeepAlive 2 วิ/1 วิ/3 ครั้ง (~5 วิ); `connectionWatchTimer` (3 วิ) ต่อ PLC/Keyence ใหม่แบบเงียบ ยกเว้นผู้ใช้กด Disconnect เอง |
 | 12-03 | ตั้งค่าได้แค่ที่หน้าเครื่อง, IP คอมเปลี่ยนบ่อย | — | เชื่อม Dashboard หน้า Test Config: HTTPS 8444 (status / config) + heartbeat 1-10 นาที บอก IP / ชื่อ / Line + ส่งผลเทสทุกชิ้น (หัวข้อ Dashboard ด้านบน) |
+| 12-05 | โปรแกรม crash เองระหว่างเทส (หลังต่อ Dashboard) | ปุ่ม Dashboard สร้าง `new ToolTip()` ใหม่ทุกครั้งที่สถานะเปลี่ยน ไม่ Dispose → window / GDI handle รั่วจนชนเพดาน 10,000 | ToolTip ตัวเดียว + รวมการอัปเดตปุ่ม + crash log `D:\Thermistor\crash_log.txt` (`Program.cs`) |
 
 ## Dashboard (Test Config) — ตั้งค่า / สถานะ / ผลเทส จากเว็บ (ตั้งแต่ 2026-12-03)
 หน้า **Test Config** ของ Automation Dashboard (`https://10.204.206.1:5173/chroma`, admin / me) ใช้ร่วมกับ Chroma 19036 — โค้ดอยู่ `Remote/*.cs` + `Form2.Remote.cs`

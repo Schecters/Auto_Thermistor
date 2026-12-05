@@ -6,6 +6,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Themister_Real.Remote;
@@ -22,6 +23,11 @@ namespace Themister_Real
     {
         private RemoteAgent remoteAgent;
         private Button btDashboard;
+        // ToolTip ตัวเดียวใช้ตลอด — เดิมสร้างใหม่ทุกครั้งที่สถานะเปลี่ยน (ไม่ Dispose) → window / GDI handle รั่ว
+        // ทดสอบ 150 ครั้ง: USER 88 → 540, GDI 78 → 976 → เทสไปหลายพันชิ้นชนเพดาน 10,000 ของ Windows แล้วโปรแกรม crash
+        private readonly ToolTip dashboardTip = new ToolTip();
+        private int _dashboardUpdateQueued; // 1 = มีงานอัปเดตปุ่มรออยู่แล้ว (รวมหลายเหตุการณ์เป็นครั้งเดียว)
+        private string _dashboardTipText;
         private Dictionary<string, object> _remoteLastRun;
         private volatile string _quickMode = "Manual";
         private volatile string _quickState = "Idle";
@@ -44,7 +50,7 @@ namespace Themister_Real
             try
             {
                 remoteAgent = new RemoteAgent(this, msg => SaveRemoteLog(msg));
-                remoteAgent.Changed += () => { if (IsHandleCreated && !IsDisposed) BeginInvoke(new Action(UpdateDashboardButton)); };
+                remoteAgent.Changed += QueueDashboardButtonUpdate;
                 remoteAgent.Start();
             }
             catch (Exception ex)
@@ -57,7 +63,9 @@ namespace Themister_Real
 
         private void StopRemoteAgent()
         {
+            if (remoteAgent != null) remoteAgent.Changed -= QueueDashboardButtonUpdate;
             try { remoteAgent?.Dispose(); } catch { }
+            try { dashboardTip.Dispose(); } catch { }
         }
 
         // ปุ่ม "Dashboard" บนแถบหัว (ซ้ายของไฟสถานะ PLC) — สีเขียว = ติดต่อ server ได้
@@ -83,17 +91,39 @@ namespace Themister_Real
             UpdateDashboardButton();
         }
 
+        // ถูกเรียกจาก thread ของ ServerLink บ่อย (ทุก heartbeat / ผลเทสเข้าคิว / ส่งสำเร็จ) → รวมเป็นงาน UI ครั้งเดียว
+        private void QueueDashboardButtonUpdate()
+        {
+            if (Interlocked.Exchange(ref _dashboardUpdateQueued, 1) == 1) return;
+            try
+            {
+                if (IsHandleCreated && !IsDisposed) BeginInvoke(new Action(UpdateDashboardButton));
+                else Interlocked.Exchange(ref _dashboardUpdateQueued, 0);
+            }
+            catch (InvalidOperationException)
+            {
+                Interlocked.Exchange(ref _dashboardUpdateQueued, 0); // หน้าต่างกำลังปิด
+            }
+        }
+
         private void UpdateDashboardButton()
         {
-            if (btDashboard == null || remoteAgent == null) return;
+            Interlocked.Exchange(ref _dashboardUpdateQueued, 0);
+            if (btDashboard == null || remoteAgent == null || btDashboard.IsDisposed) return;
             var link = remoteAgent.Link;
             var configured = RemoteSettings.IsStationIdValid(remoteAgent.Settings.StationId) && !string.IsNullOrEmpty(remoteAgent.Settings.ApiKey);
-            btDashboard.BackColor = !remoteAgent.Settings.Enabled ? Color.DimGray
+            var color = !remoteAgent.Settings.Enabled ? Color.DimGray
                 : remoteAgent.ApiError != null ? Color.Crimson
                 : link.Online ? Color.ForestGreen
                 : configured ? Color.DarkOrange : Color.DimGray;
+            if (btDashboard.BackColor != color) btDashboard.BackColor = color;
             var tip = remoteAgent.ApiError ?? (link.Online ? "ติดต่อ Dashboard ได้" : link.LastError ?? (configured ? "กำลังติดต่อ Dashboard" : "ยังไม่ได้ตั้งค่า Dashboard"));
-            new ToolTip().SetToolTip(btDashboard, tip + (link.Pending > 0 ? $" · ผลเทสรอส่ง {link.Pending}" : ""));
+            tip += link.Pending > 0 ? $" · ผลเทสรอส่ง {link.Pending}" : "";
+            if (tip != _dashboardTipText)
+            {
+                _dashboardTipText = tip;
+                dashboardTip.SetToolTip(btDashboard, tip);
+            }
         }
 
         private void btDashboard_Click(object sender, EventArgs e)
